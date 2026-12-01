@@ -1,0 +1,21 @@
+# @package _global_
+defaults:
+  - /model/lossy/mlic_pp@models.mlic_pp
+  - _self_
+
+mode: test
+exp_name: test_mlic_pp
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]

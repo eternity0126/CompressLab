@@ -1,0 +1,4 @@
+name: BPG
+key: BPG
+params:
+  quality: [12, 17, 22, 27, 32, 37, 42, 47]

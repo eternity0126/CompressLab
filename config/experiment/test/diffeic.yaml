@@ -1,0 +1,21 @@
+# @package _global_
+defaults:
+  - /model/generative/diffeic@models.diffeic
+  - _self_
+
+mode: test
+exp_name: test_diffeic
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: true
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim, lpips, dists, kid, fid]

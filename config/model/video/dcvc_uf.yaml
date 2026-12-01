@@ -1,0 +1,16 @@
+name: DCVC-UF
+key: DCVCUF
+ckpt_path: ${cache_dir}/DCVC/dcvc_uf_video.pth.tar
+params:
+  intra_period: 32
+  variant: ld
+  chunk_size: 4
+  qp_i: 32
+  qp_p: 32
+  i_frame_ckpt_path: ${cache_dir}/DCVC/dcvc_uf_image.pth.tar
+  color_space: ycbcr
+  force_zero_thres: 0.12
+  freeze_i_frame: true
+sweep:
+  params.qp_i: [0, 21, 42, 63]
+  params.qp_p: [0, 21, 42, 63]

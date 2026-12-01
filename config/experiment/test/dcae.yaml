@@ -1,0 +1,30 @@
+# @package _global_
+# Official DCAE (CVPR 2025) evaluation config.
+# Download official checkpoints from https://github.com/LabShuHangGU/DCAE
+# and set `models.dcae.sweep.ckpt_path` (or single `models.dcae.ckpt_path`).
+defaults:
+  - /model/lossy/dcae@models.dcae
+  - _self_
+
+mode: test
+exp_name: test_dcae
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+models:
+  dcae:
+    # Example for evaluating a single official checkpoint:
+    ckpt_path: ${cache_dir}/dcae/60.5checkpoint_best.pth.tar
+    sweep: {}
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]

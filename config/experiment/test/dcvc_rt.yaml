@@ -1,0 +1,25 @@
+# @package _global_
+defaults:
+  - /model/video/dcvc_rt@models.dcvc_rt
+  - _self_
+
+mode: test
+exp_name: test_dcvc_rt
+
+dataset:
+  test:
+    - key: UVGDataset
+      params:
+        root: dataset/UVG
+        num_frames: 96
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  metrics: [bpp, psnr, ms_ssim]
+  benchmark:
+    - key: BD_CURVE
+      params:
+        metrics: [psnr, ms_ssim]

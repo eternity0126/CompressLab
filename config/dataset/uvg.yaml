@@ -1,0 +1,4 @@
+key: UVGDataset
+params:
+  root: dataset/UVG
+  num_frames: 96

@@ -1,301 +1,229 @@
-from torch.utils.data import Dataset, DataLoader
-from pathlib import Path
-import numpy as np
+import os
 import random
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
 import torch
 from PIL import Image
-from compresslab.utils.registry import DataRegistry
-import lightning as L
+from torch.utils.data import Dataset
 from torchvision import transforms
-import os
-import torchvision.transforms.functional as F
-from pytorch_msssim import ms_ssim
-from typing import List
-from .base import BasicDataModule
+from torchvision.transforms import functional as TF
+
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+
+
+def _load_rgb(path: Path) -> Image.Image:
+    with Image.open(path) as img:
+        return img.convert("RGB")
+
 
 class SequenceRandomCrop:
-    """Perform a certain random crop on a sequence of images."""
-    def __init__(self, size: int=256):
-        assert isinstance(size, int) and size > 0, "size must be a positive integer"
+    """Apply the same random spatial crop to every frame in a sequence."""
+
+    def __init__(self, size: int = 256):
+        assert isinstance(size, int) and size > 0, "`size` must be a positive integer."
         self.crop_size = (size, size)
-        
-    def __call__(self, img_list: List[torch.Tensor]) -> List[torch.Tensor]:
-        i, j, h, w = transforms.RandomCrop.get_params(
-            img_list[0], output_size=self.crop_size
-        )
 
-        cropped_img_list = [F.crop(img, i, j, h, w) for img in img_list]
-        
-        return cropped_img_list
+    def __call__(self, frames: List[torch.Tensor]) -> List[torch.Tensor]:
+        i, j, h, w = transforms.RandomCrop.get_params(frames[0], output_size=self.crop_size)
+        return [TF.crop(frame, i, j, h, w) for frame in frames]
 
-# https://github.com/InterDigitalInc/CompressAI/blob/master/compressai/datasets/video.py
-class VideoFolder(Dataset):
-    """Load a video folder database. Training and testing video clips
-    are stored in a directory containing many sub-directorie like Vimeo90K Dataset:
 
-    .. code-block::
+class Vimeo90kVideoDataset(Dataset):
+    """Vimeo-90K video clip dataset for neural video compression training/validation.
 
-        - rootdir/
-            train.list
-            test.list
-            - sequences/
-                - 00010/
-                    ...
-                    -0932/
-                    -0933/
-                    ...
-                - 00011/
-                    ...
-                - 00012/
-                    ...
-
-    training and testing (valid) clips are withdrew from sub-directory navigated by
-    corresponding input files listing relevant folders.
-
-    This class returns a set of three video frames in a tuple.
-    Random interval can be applied to if subfolders includes more than 6 frames.
-
-    Args:
-        root (string): root directory of the dataset
-        rnd_interval (bool): enable random interval [1,2,3] when drawing sample frames
-        transform (callable, optional): a function or transform that takes in a
-            PIL image and returns a transformed version
-        split (string): split mode ('train' or 'test')
+    Returns ``{"frames": Tensor(T, C, H, W), "filename": str, "dataset": str}``.
     """
 
     def __init__(
         self,
-        root,
-        rnd_interval=False,
-        rnd_temp_order=False,
-        transform=None,
-        split="train",
+        root: str,
+        split: str = "train",
+        tuplet: int = 7,
+        num_frames: int = 5,
+        crop_size: Optional[int] = 256,
+        rnd_interval: bool = False,
+        rnd_flip: bool = True,
     ):
-        if transform is None:
-            raise RuntimeError("Transform must be applied")
+        super().__init__()
+        root_path = Path(root)
+        prefix = {3: "tri", 7: "sep"}[tuplet]
+        suffix = {"train": "trainlist", "valid": "testlist"}[split]
+        list_path = root_path / f"{prefix}_{suffix}.txt"
+        seq_dir = root_path / "sequences"
 
-        splitfile = Path(f"{root}/{split}.list")
-        splitdir = Path(f"{root}/sequences")
+        if not list_path.is_file():
+            raise FileNotFoundError(f"Vimeo90k split list not found: {list_path}")
+        if not seq_dir.is_dir():
+            raise FileNotFoundError(f"Vimeo90k sequences directory not found: {seq_dir}")
 
-        if not splitfile.is_file():
-            raise RuntimeError(f'Missing file "{splitfile}"')
-
-        if not splitdir.is_dir():
-            raise RuntimeError(f'Missing directory "{splitdir}"')
-
-        with open(splitfile, "r") as f_in:
-            self.sample_folders = [Path(f"{splitdir}/{f.strip()}") for f in f_in]
-
-        self.max_frames = 3  # hard coding for now
+        self.dataset_name = root_path.resolve().name
+        self.num_frames = min(num_frames, tuplet)
         self.rnd_interval = rnd_interval
-        self.rnd_temp_order = rnd_temp_order
-        self.transform = transform
+        self.rnd_flip = rnd_flip and (split == "train")
+        self.crop = SequenceRandomCrop(crop_size) if crop_size is not None else None
+        self.to_tensor = transforms.ToTensor()
 
-    def __getitem__(self, index):
-        """
-        Args:
-            index (int): Index
+        with open(list_path, "r", encoding="utf-8") as f:
+            self.clip_dirs: List[Path] = [seq_dir / line.strip() for line in f if line.strip()]
 
-        Returns:
-            img: `PIL.Image.Image` or transformed `PIL.Image.Image`.
-        """
+    def __len__(self) -> int:
+        return len(self.clip_dirs)
 
-        sample_folder = self.sample_folders[index]
-        samples = sorted(f for f in sample_folder.iterdir() if f.is_file())
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        clip_dir = self.clip_dirs[index]
+        frame_files = sorted(p for p in clip_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
 
-        max_interval = (len(samples) + 2) // self.max_frames
+        max_interval = max(1, len(frame_files) // self.num_frames)
         interval = random.randint(1, max_interval) if self.rnd_interval else 1
-        frame_paths = (samples[::interval])[: self.max_frames]
+        selected = frame_files[::interval][: self.num_frames]
 
-        frames = np.concatenate(
-            [np.asarray(Image.open(p).convert("RGB")) for p in frame_paths], axis=-1
-        )
-        frames = torch.chunk(self.transform(frames), self.max_frames)
+        frames = [self.to_tensor(_load_rgb(p)) for p in selected]
+        if self.crop is not None:
+            frames = self.crop(frames)
+        if self.rnd_flip and random.random() < 0.5:
+            frames = [TF.hflip(f) for f in frames]
 
-        if self.rnd_temp_order:
-            if random.random() < 0.5:
-                return frames[::-1]
-
-        return frames
-
-    def __len__(self):
-        return len(self.sample_folders)
+        clip_name = f"{clip_dir.parent.name}_{clip_dir.name}"
+        return {
+            "frames": torch.stack(frames, dim=0),  # (T, C, H, W)
+            "filename": clip_name,
+            "dataset": self.dataset_name,
+        }
 
 
-class Vimeo90kDataset(Dataset):
-    def __init__(
-            self, 
-            root: str = "./dataset/vimeo_setuplet",
-            crop_size: int = 256,
-            rnd_interval: bool = False
-    ):
-        splitfile = os.path.join(root, "sep_trainlist.txt")
-        splitdir = os.path.join(root, "sequences")
+def _parse_yuv_meta(filename: str) -> Tuple[int, int, int, str]:
+    """Parse width, height, bitdepth, fmt from standard YUV filenames like
+    ``Beauty_1920x1080_120fps_420_8bit_YUV_RAW.yuv``.
+    """
+    m_res = re.search(r"(\d+)x(\d+)", filename)
+    if not m_res:
+        raise ValueError(f"Cannot infer resolution WxH from YUV filename: {filename!r}")
+    width, height = int(m_res.group(1)), int(m_res.group(2))
+    m_bd = re.search(r"(\d+)bit", filename, flags=re.IGNORECASE)
+    bitdepth = int(m_bd.group(1)) if m_bd else 8
+    fmt = "yuv444" if "444" in filename else "yuv420"
+    return width, height, bitdepth, fmt
 
-        if not os.path.exists(splitfile):
-            raise RuntimeError(f'Missing file "{splitfile}"')
-
-        if not os.path.exists(splitdir) or not os.path.isdir(splitdir):
-            raise RuntimeError(f'Missing directory "{splitdir}"')
-        
-        with open(splitfile, "r") as f_in:
-            self.sample_folders = [Path(f"{splitdir}/{f.strip()}") for f in f_in]
-
-        self.max_frames = 3  # hard coding for now
-        self.rnd_interval = rnd_interval
-        self.transform = transforms.ToTensor()
-        self.random_crop = SequenceRandomCrop(crop_size)
-        
-    def __len__(self):
-        return len(self.sample_folders)
-        
-    def __getitem__(self, index):
-        sample_folder = self.sample_folders[index]
-        samples = sorted(f for f in sample_folder.iterdir() if f.is_file())
-    
-        max_interval = (len(samples) + 2) // self.max_frames
-        interval = random.randint(1, max_interval) if self.rnd_interval else 1
-        frame_paths = (samples[::interval])[: self.max_frames]
-
-        input_images = []
-        for frame_path in frame_paths:
-            input_image = Image.open(frame_path).convert("RGB")
-            input_image = self.transform(input_image)
-            input_images.append(input_image)
-
-        cropped_images = self.random_crop(input_images)
-        return cropped_images
-        
 
 class UVGDataset(Dataset):
-    """Dataset for UVG sequences. Used for the evaluation of IP-frame codec.
-    This dataset will return a sequence of images. The compression of the I-frame and P-frames is done in the model.
+    """Streaming UVG test dataset supporting both raw ``.yuv`` files and PNG frame folders.
+
+    Returns lightweight sequence metadata so ``VideoCodecTrainer.test_step`` can stream
+    1080p frames one-by-one without exhausting RAM.
     """
-    def __init__(self, 
-                 root: str, 
-                 test_full: bool = False,
-                 gop_size: int = 12,
-                 ):
-        """
-        Args:
-            root(str): root directory of the UVG dataset
-            test_full(bool): if True, all frames in the folders will be used for testing. Otherwise, only the first gop will be used.
-            gop_size(int): size of the group of pictures (GOP). Default is 12.
-        """
-        
-        folders = ["Beauty", "Bosphorus", "HoneyBee", "Jockey", "ReadySteadyGo", "ShakeNDry", "YachtRide"]
 
-        self.transform = transforms.ToTensor()
+    SEQUENCES = ("Beauty", "Bosphorus", "HoneyBee", "Jockey", "ReadySetGo", "ShakeNDry", "YachtRide")
 
-        self.input = []
+    def __init__(
+        self,
+        root: str,
+        num_frames: int = 96,
+        sequences: Optional[List[str]] = None,
+    ):
+        super().__init__()
+        root_path = Path(root)
+        if not root_path.exists():
+            raise FileNotFoundError(f"UVG root directory does not exist: {root_path}")
 
-        for idx, folder in enumerate(folders):
-            img_list = os.listdir(os.path.join(root, folder))
+        self.dataset_name = root_path.resolve().name
+        self.num_frames = num_frames
+        target_seqs = sequences or list(self.SEQUENCES)
+        self.items: List[Dict[str, Any]] = []
 
-            cnt = 0
-            for img in img_list:
-                if img.endswith('.png'):
-                    cnt += 1
+        # 1. Prefer raw .yuv files (as downloaded by `dataset/download.py -d UVG`)
+        yuv_files = sorted(root_path.glob("*.yuv"))
+        if yuv_files:
+            for yuv in yuv_files:
+                seq_name = yuv.stem.split("_")[0]
+                if target_seqs and seq_name not in target_seqs:
+                    continue
+                width, height, bitdepth, fmt = _parse_yuv_meta(yuv.name)
+                self.items.append({
+                    "yuv_path": str(yuv),
+                    "width": width,
+                    "height": height,
+                    "bitdepth": bitdepth,
+                    "fmt": fmt,
+                    "num_frames": num_frames,
+                    "filename": seq_name,
+                    "dataset": self.dataset_name,
+                })
+        else:
+            # 2. Fallback to extracted PNG subfolders: root/<SeqName>/*.png
+            for seq_name in target_seqs:
+                seq_dir = root_path / seq_name
+                if not seq_dir.is_dir():
+                    continue
+                frames = sorted(
+                    str(p) for p in seq_dir.iterdir()
+                    if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+                )
+                if num_frames > 0:
+                    frames = frames[:num_frames]
+                if frames:
+                    self.items.append({
+                        "frame_paths": frames,
+                        "filename": seq_name,
+                        "dataset": self.dataset_name,
+                    })
 
-            if test_full:
-                frame_range = cnt // gop_size
-            else:
-                frame_range = 1
+        if not self.items:
+            raise ValueError(f"No UVG .yuv files or PNG frame folders found under: {root_path}")
 
-            for i in range(frame_range):
-                input_path = []
-                for j in range(gop_size):
-                    input_path.append(os.path.join(root, folder, f"im{i * gop_size + j + 1:03d}.png"))
-                
-                self.input.append(input_path)
+    def __len__(self) -> int:
+        return len(self.items)
 
-    def __len__(self):
-        return len(self.input)
-    
-    def __getitem__(self, index):
-        input_images = []
-        for filename in self.input[index]:
-            input_image = Image.open(filename)
-            input_image = self.transform(input_image)
-            h, w = input_image.shape[-2], input_image.shape[-1]
-            h, w = h // 64 * 64, w // 64 * 64
-            input_image = F.center_crop(input_image, (h, w))
-            input_images.append(input_image)
-        return input_images
-    
-#TODO
-class HEVCDataset(Dataset):
-    """Dataset for HEVC test sequences. Usually used for evaluation.
-    """
-    def __init__(self, 
-                 root: str,
-                 refdir: str,
-                 crf: str = 'H265QP22',
-                 type: str ='B'):
-
-        self.ref = []
-
-        self.hevcclass = {
-            'A': ['Nebuta', 'PeopleOnStreet', 'SteamLocomotive', 'Traffic'],
-            'B': ['BasketballDrive', 'BQTerrace', 'Cactus', 'Kimono1', 'ParkScene'],
-            'C': ['BasketballDrill', 'BQMall', 'PartyScene', 'RaceHorses'],
-            'D': ['BasketballPass', 'BlowingBubbles', 'BQSquare', 'RaceHorses'],
-            'E': ['FourPeople', 'Johnny', 'KristenAndSara'],
-            'F': ['BasketballDrillText', 'ChinaSpeed', 'SlideEditing', 'SlideShow']
-            }
-        
-        assert type in self.hevcclass.keys(), f"Type {type} not supported. Available types: {list(self.hevcclass.keys())}"
-
-        self.transform = transforms.Compose([
-            transforms.ToTensor(),
-        ])
-
-        intra_bpp = {}
-
-        for idx, seq in enumerate(self.hevcclass[type]):
-            seq_intra_bpp = intra_bpp[idx]
-
-            img_list = os.listdir(os.path.join())
-            
-    def getbpp(self, crf):
-        if crf == 'H265QP22':
-            intra_bpp = []
-
-    def __len__(self):
-        return len(self.ref)
-    
-    def __getitem__(self, index):
-        ref_image = Image.open(self.ref[index])
-        ref_image = self.transform(ref_image)
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        return self.items[index]
 
 
-@DataRegistry.register("VideoDataModule", define_path=__file__)
-class VideoDataModule(BasicDataModule):
-    """
-    Lightning DataModule for loading video datasets for video compression tasks.
-    """
-    def __init__(self, *args,
-                 train_crop_size: int = 256,
-                 test_gop_size: int = 12,
-                 **kwargs):
-        super().__init__(*args, **kwargs)
+class VideoFolderDataset(Dataset):
+    """Generic streaming video test dataset (subfolders of PNG/JPG frames or raw ``.yuv`` files)."""
 
-        self.crop_size = train_crop_size
-        self.gop_size = test_gop_size
+    def __init__(self, root: str, num_frames: int = 96):
+        super().__init__()
+        root_path = Path(root)
+        if not root_path.exists():
+            raise FileNotFoundError(f"Video dataset root does not exist: {root_path}")
 
-    def setup(self, stage):
-        self.train_dataset = Vimeo90kDataset(
-            root=self.train_data_dir,
-            rnd_interval=True,
-            crop_size=self.crop_size
-        )
-        self.val_dataset = UVGDataset(
-            root=self.test_data_dir,
-            test_full=False,
-            gop_size=self.gop_size
-        )
-        self.test_dataset = UVGDataset(
-            root=self.test_data_dir,
-            test_full=True,
-            gop_size=self.gop_size
-        )
+        self.dataset_name = root_path.resolve().name
+        self.items: List[Dict[str, Any]] = []
+
+        for yuv in sorted(root_path.rglob("*.yuv")):
+            width, height, bitdepth, fmt = _parse_yuv_meta(yuv.name)
+            self.items.append({
+                "yuv_path": str(yuv),
+                "width": width,
+                "height": height,
+                "bitdepth": bitdepth,
+                "fmt": fmt,
+                "num_frames": num_frames,
+                "filename": yuv.stem,
+                "dataset": self.dataset_name,
+            })
+
+        if not self.items:
+            for sub in sorted(p for p in root_path.iterdir() if p.is_dir()):
+                frames = sorted(
+                    str(p) for p in sub.iterdir()
+                    if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+                )
+                if num_frames > 0:
+                    frames = frames[:num_frames]
+                if frames:
+                    self.items.append({
+                        "frame_paths": frames,
+                        "filename": sub.name,
+                        "dataset": self.dataset_name,
+                    })
+
+        if not self.items:
+            raise ValueError(f"No video sequences (.yuv or frame folders) found under: {root_path}")
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __getitem__(self, index: int) -> Dict[str, Any]:
+        return self.items[index]

@@ -1,9 +1,13 @@
-!loop
-  vars:
-    level: [1, 2, 3, 4, 5]
-  template:
-    Key: StableCodec
-    Params:
-      level: ${level}
-    ExtParams:
-      SaveRecon: true
+name: StableCodec
+key: StableCodec
+params:
+  level: 1
+  elic_path: ${cache_dir}/StableCodec/elic_official.pth
+sweep:
+  params.level: [1, 2, 3, 4, 5]
+  ckpt_path:
+    - ${cache_dir}/StableCodec/stablecodec_ft32.pkl
+    - ${cache_dir}/StableCodec/stablecodec_ft16.pkl
+    - ${cache_dir}/StableCodec/stablecodec_ft8.pkl
+    - ${cache_dir}/StableCodec/stablecodec_ft4.pkl
+    - ${cache_dir}/StableCodec/stablecodec_ft2.pkl

@@ -1,0 +1,5 @@
+name: HM
+key: HM
+params:
+  quality: [12, 17, 22, 27, 32, 37, 42, 47]
+  config: encoder_intra_main_rext.cfg

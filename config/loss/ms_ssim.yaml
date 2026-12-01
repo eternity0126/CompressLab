@@ -1,0 +1,4 @@
+bpp:
+  weight: 1.0
+ms_ssim:
+  weight: 8.73

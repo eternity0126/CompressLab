@@ -81,7 +81,7 @@ class GaussianConditionalLatentCodec(LatentCodec):
         scale_table: Optional[Union[List, Tuple]] = None,
         gaussian_conditional: Optional[GaussianConditional] = None,
         entropy_parameters: Optional[nn.Module] = None,
-        quantizer: str = "noise",
+        quantizer: str = "ste",
         chunks: Tuple[str, ...] = ("scales", "means"),
         **kwargs,
     ):
@@ -98,7 +98,7 @@ class GaussianConditionalLatentCodec(LatentCodec):
         scales_hat, means_hat = self._chunk(gaussian_params)
         y_hat, y_likelihoods = self.gaussian_conditional(y, scales_hat, means=means_hat)
         if self.quantizer == "ste":
-            y_hat = quantize_ste(y - means_hat) + means_hat
+            y_hat = quantize_ste(y - means_hat) + means_hat if means_hat is not None else quantize_ste(y)
         return {"likelihoods": {"y": y_likelihoods}, "y_hat": y_hat}
 
     def compress(self, y: Tensor, ctx_params: Tensor) -> Dict[str, Any]:

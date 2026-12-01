@@ -1,0 +1,30 @@
+# @package _global_
+# Official HPCM_Base (ICCV 2025) evaluation config.
+# Download official checkpoints from https://github.com/lyq133/LIC-HPCM
+# and set `models.hpcm.ckpt_path` (or `models.hpcm.sweep.ckpt_path`).
+defaults:
+  - /model/lossy/hpcm@models.hpcm
+  - _self_
+
+mode: test
+exp_name: test_hpcm
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+models:
+  hpcm:
+    ckpt_path: ${cache_dir}/hpcm/HPCM_Base_lmbda_0.0018.pth.tar
+    sweep: {}
+
+trainer:
+  devices: [0]
+
+test:
+  mode: compress
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]

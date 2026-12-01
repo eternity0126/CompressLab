@@ -1,0 +1,9 @@
+key: Vimeo90kVideoDataset
+params:
+  root: dataset/Vimeo90k_septuplet
+  split: train
+  tuplet: 7
+  num_frames: 5
+  crop_size: 256
+  rnd_interval: false
+  rnd_flip: true

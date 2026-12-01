@@ -1,0 +1,5 @@
+bpp:
+  weight: 1.0
+mse:
+  weight: 0.0018
+  scale_255: true

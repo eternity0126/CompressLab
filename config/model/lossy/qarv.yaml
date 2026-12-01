@@ -1,0 +1,10 @@
+name: qarv
+key: QARV
+params:
+  lmb: 256.0
+  lmb_range: [16.0, 2048.0]
+loss:
+  mse:
+    weight: 0.0018
+sweep:
+  params.lmb: [16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, 2048.0]

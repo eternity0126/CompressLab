@@ -1,0 +1,32 @@
+# @package _global_
+defaults:
+  - /model/generative/diffc@models.diffc
+  - /model/generative/diffeic@models.diffeic
+  - /model/generative/stablecodec@models.stablecodec
+  - _self_
+
+mode: test
+exp_name: generative_eval
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+    - key: ImageFolderDataset
+      params:
+        root: dataset/CLIC2020_professional_val
+        transform:
+          CenterCrop:
+            size: [768, 768]
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: true
+  metrics: [bpp, psnr, ms_ssim, lpips, dists, kid, fid]
+  benchmark:
+    - key: BD_CURVE
+      params:
+        metrics: [psnr, ms_ssim, lpips, dists]

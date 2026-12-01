@@ -1,0 +1,29 @@
+# @package _global_
+# Official QARV (TPAMI 2024) variable-rate evaluation config.
+# Download official `qarv_base-2022-dec-12.pt` from:
+#   https://huggingface.co/duanzh0/my-model-weights/resolve/main/qarv_base-2022-dec-12.pt
+# A single checkpoint sweeps all 8 lambda points via `params.lmb`.
+defaults:
+  - /model/lossy/qarv@models.qarv
+  - _self_
+
+mode: test
+exp_name: test_qarv
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+models:
+  qarv:
+    ckpt_path: ${cache_dir}/qarv/qarv_base-2022-dec-12.pt
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]

@@ -1,33 +1,33 @@
-from .base import DataModule
-
-# register dataset class automatically
 import os
-import importlib
-from compresslab.utils.registry import DataRegistry
-import inspect
-from torch.utils.data import Dataset
 
-current_dir = os.path.dirname(os.path.abspath(__file__))
+from compresslab.utils.registry import DataRegistry, discover_classes_ast
 
-SKIP_FILES = ["__init__.py", "base.py",
-              "video.py", "rawvideo.py"]   # TODO: fix later
+SKIP_FILES = {"__init__.py", "base.py", "rawvideo.py"}
+DATASET_BASE_NAMES = {"Dataset", "BaseDataset"}
+
+_current_dir = os.path.dirname(os.path.abspath(__file__))
+
+for _file in sorted(os.listdir(_current_dir)):
+    _file_path = os.path.join(_current_dir, _file)
+    if not (os.path.isfile(_file_path) and _file.endswith(".py") and _file not in SKIP_FILES):
+        continue
+    _module_path = _file_path.replace(os.sep, ".").removesuffix(".py")
+    _idx = _module_path.rfind("compresslab")
+    if _idx != -1:
+        _module_path = _module_path[_idx:]
+
+    for _cls_name in discover_classes_ast(_file_path, DATASET_BASE_NAMES):
+        DataRegistry.register_lazy(
+            key=_cls_name,
+            module_path=_module_path,
+            class_name=_cls_name,
+            file_path=_file_path,
+        )
 
 
-for file in os.listdir(current_dir):
-    file_path = os.path.join(current_dir, file)
-    if os.path.isfile(file_path) and file not in SKIP_FILES:
-        # Convert path to module format and find compresslab
-        module_path = file_path.replace(os.sep, '.').replace('.py', '')
-        compresslab_index = module_path.rfind('compresslab')
-        if compresslab_index != -1:
-            module_path = module_path[compresslab_index:]
+def __getattr__(name: str):
+    if name == "DataModule":
+        from .base import DataModule
 
-        models_module = importlib.import_module(module_path)
-
-        classes = [
-            cls for name, cls in inspect.getmembers(models_module, inspect.isclass)
-            if issubclass(cls, Dataset) and cls.__module__ == models_module.__name__
-        ]
-
-        for cls in classes:
-            DataRegistry.register(cls)
+        return DataModule
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,310 +1,489 @@
-from pydantic import BaseModel, Field, field_validator, ValidationInfo
-from typing import Dict, Any, Optional, List, Union
-import yaml, os
-from yaml.nodes import ScalarNode, SequenceNode, MappingNode
-import re
+from __future__ import annotations
 
-class NumericStringConverterMixin(BaseModel):
-    _convert_fields: List[str] = []
+from copy import deepcopy
+from typing import Any, Dict, List, Literal, Optional, Union
 
-    @field_validator('*', mode='before')
-    def convert_string_values_to_numeric(cls, v: Any, info: ValidationInfo) -> Any:
-        if info.field_name not in cls._convert_fields.get_default():
-            return v
-        
-        def _recursive_convert(value: Any) -> Any:
-            if isinstance(value, dict):
-                return {k: _recursive_convert(v) for k, v in value.items()}
-            elif isinstance(value, list):
-                return [_recursive_convert(item) for item in value]
-            elif isinstance(value, str):
-                try:
-                    return int(value)
-                except (ValueError, TypeError):
-                    pass
-                try:
-                    return float(value)
-                except (ValueError, TypeError):
-                    pass
-                return value
-            else:
-                return value
+from omegaconf import DictConfig, OmegaConf
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-        return _recursive_convert(v)
 
-########## Data Setting ##########
-class DatasetConfig(NumericStringConverterMixin):
-    _convert_fields = ['Params']
-    
-    Key: str = Field(description="Registered name of the dataset")
-    Params: Optional[Dict[str, Any]] = Field(default_factory=dict,
-                                             description="Parameters for the dataset, " \
-                                             "provided as a dictionary.",
-                                             kw_only=True
-                                             )
+# ---------------------------------------------------------------------------
+# Dataset & DataLoader
+# ---------------------------------------------------------------------------
 
-class DataSetting(BaseModel):
-    """Dataset setting for the datamodule."""
-    Train: DatasetConfig = Field(default=None, description="Configuration for the training dataset.")
-    Val: DatasetConfig = Field(default=None, description="Configuration for the validation dataset.")
-    Test: Union[DatasetConfig, List[DatasetConfig]] = Field(description="Configuration for the testing dataset.")
-    BatchSize: int = Field(default=32, description="Batch size for training.")
-    NumWorkers: int = Field(default=4, description="Number of workers for data loading.")
+class DatasetCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-########## Codec Classes ##########
-
-class OptimizerConfig(NumericStringConverterMixin):
-    _convert_fields = ['Params']
-    
-    Key: str = Field(default="Adam", description="Registered name of the optimizer.")
-    Lr: float = Field(default=1e-4, description="Learning rate for the optimizer.")
-    Params: Optional[Dict[str, Union[str, float, int, List, Dict]]] = Field(default_factory=dict,
-                                             description="Parameters for the optimizer, "\
-                                             "provided as a dictionary.",
-                                             kw_only=True
-                                             )
-
-class GeneralCodecExtParams(BaseModel):
-    model_config = {
-        "extra": "forbid"
-    }
-    
-    SaveRecon: bool = Field(
-        default=False, description="Whether to save reconstructed images/videos.",
-    )
-    
-    SaveBitstream: bool = Field(
-        default=False, description="Whether to save the bitstream during testing. \
-            The time cost of writing and reading the bitstream may also be contained in the final metrics."
-    )
-    
-    Optimizer: OptimizerConfig = Field(
-        default_factory=OptimizerConfig,
-        description="Configuration for the optimizer."
-    )
-
-    GradAccumulateBatches: int = Field(
-        default=1, description="Number of batches to accumulate gradients over before performing an optimizer step."
-    )
-    
-    # TODO: a more elegant way?
-    FinetuneRatio: Optional[float] = Field(
-        default=1.0, description="The ratio of training steps for MS-SSIM model fine-tuning."
-    )
-    FinetuneStep: Optional[int] = Field(
-        default=-1, description="The ratio of training steps for MS-SSIM model fine-tuning." \
-        "If `FinetuneStep` <= 0, `FinetuneRatio` will be used else `FinetuneStep` will override the `FinetuneRatio`."
-    )
-    
-    # Compression levels
-    Lmbda: Union[float, List[float], Dict[str, List[float]]] = Field(
-        default=0.0018,
-        description="Compression levels for the codec." \
-        "It supports a single float value, a list of floats, or a dictionary with keys 'mse' and 'ms_ssim'." \
-        "If you set the fine-tuning step with `FinetuneRatio` or `FinetuneStep`, `Lmbda` must be a dictionary with keys 'mse' and 'ms_ssim'." \
-    )
-    
-    # NOTE: `vmap` can't always accelerate the forward pass, use with caution.
-    VmapForward: bool = Field(
-        default=False, description="Whether to use vmap for forward pass."
-    )
-
-class GeneralCodec(NumericStringConverterMixin):
-    """Base class for general codecs.
-    """
-    _convert_fields = ['Params']
-    
-    Name: Optional[str] = Field(default=None, description="Self-defined name for the codec")
-    Key: str = Field(description="Registered name of the codec")
-    Params: Optional[Dict[str, Any]] = Field(default_factory=dict, 
-                                             description="Parameters for the codec, " \
-                                             "provided as a dictionary.",
-                                             kw_only=True
-                                             )
-    ExtParams: Optional[GeneralCodecExtParams] = Field(
-        default_factory=GeneralCodecExtParams,
-        description="Additional parameters for the codec.",
+    key: str = Field(description="Registered name of the dataset.")
+    params: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Keyword arguments forwarded to the dataset constructor.",
     )
 
 
-########### Benchmark Item ##########
-class BenchmarkItem(BaseModel):
-    Key: str = Field(
-        description="Registered name of the benchmark item."
-    )
-    Params: Optional[Dict[str, Any]] = Field(default_factory=dict, 
-                                             description="Parameters for the benchmark item, " \
-                                             "provided as a dictionary.",
-                                             kw_only=True
-                                             )
+class DatasetsCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-########### Training Configuration ##########
-class TrainClass(BaseModel):
-    Epoch: int = Field(default=None, description="Number of epochs to train the model.")
-    Steps: int = Field(default=-1, description="Number of steps to train the model.")
-    Valinterval: Optional[int] = Field(
-        default=1, description="Validation interval in epochs."
-    )
-    Benchmark: Optional[List[BenchmarkItem]] = None
-    ResultDir: Optional[str] = Field(
-        default=None, description="Directory to save the results. \
-        If not specified, the name of the directory will follow the config filename."
-    )
-    Precision: str = Field(
-        default="32", description="Precision for training. \
-        Supported values are consistent with PyTorch Lightning."
-    )
+    train: Optional[DatasetCfg] = Field(default=None, description="Training dataset.")
+    val: Optional[DatasetCfg] = Field(default=None, description="Validation dataset.")
+    test: List[DatasetCfg] = Field(default_factory=list, description="Testing dataset(s).")
 
-############ Environment Configuration ##########
-class EnvClass(BaseModel):
-    Devices: List[int] = [0]
+    @field_validator("test", mode="before")
+    @classmethod
+    def _normalize_test_list(cls, v: Any) -> Any:
+        if v is None:
+            return []
+        if isinstance(v, dict):
+            return [v]
+        return v
 
 
-class Config(BaseModel):
-    Global: Optional[Dict[str, Any]] = None
-    Model: List[GeneralCodec]
-    Data: DataSetting
-    Train: TrainClass = Field(default_factory=TrainClass)
-    Env: EnvClass = Field(default_factory=EnvClass)
+class DataLoaderStageCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_size: int = Field(default=1, ge=1)
+    num_workers: int = Field(default=4, ge=0)
+    shuffle: bool = Field(default=False)
+    pin_memory: bool = Field(default=True)
+    persistent_workers: bool = Field(default=False)
 
 
+class DataLoaderCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-class Loader(yaml.SafeLoader):
-    """Custom YAML loader.
-    It supports the `!include` tag to include other YAML files.
-    1. If the `!include` tag is used in a sequence, and the included file also contains a sequence,
-       and its elements will be merged into the parent sequence, otherwise, the included file will be directly replaced.
-    2. If the `!include` tag is used in a mapping, the included file can be of any type,
-       and it will replace the value in the parent mapping.
-       
-    NOTE: The path of the included file is relative to the including file.
-    """
-    def __init__(self, stream):
-        self._base_dir = os.path.dirname(os.path.abspath(stream.name))
-        super().__init__(stream)
-        
-    def compose_sequence_node(self, anchor):
-        node = super().compose_sequence_node(anchor)
-        
-        new_value = []
-        for child in node.value:
-            if isinstance(child, ScalarNode) and child.tag == '!include':
-                include_node = self._process_include_node(child)
-                if isinstance(include_node, SequenceNode):
-                    new_value.extend(include_node.value)
-                elif isinstance(include_node, MappingNode) and include_node.tag == '!loop':
-                    new_value.extend(self._process_loop_node(include_node).value)
-                else:
-                    new_value.append(include_node)
-            elif isinstance(child, MappingNode) and child.tag == '!loop':
-                new_value.extend(self._process_loop_node(child).value)
-            else:
-                new_value.append(child)
-        
-        node.value = new_value
-        return node
-
-    def compose_mapping_node(self, anchor):
-        node = super().compose_mapping_node(anchor)
-        new_value = []
-        
-        for key_node, value_node in node.value:
-            if isinstance(value_node, ScalarNode) and value_node.tag == '!include':
-                include_node = self._process_include_node(value_node)
-                new_value.append((key_node, include_node))
-            elif isinstance(value_node, MappingNode) and value_node.tag == '!loop':
-                loop_node = self._process_loop_node(value_node)
-                new_value.append((key_node, loop_node))
-            else:
-                new_value.append((key_node, value_node))
-        
-        node.value = new_value
-        return node
-    
-    def _process_include_node(self, include_node: ScalarNode) -> Union[ScalarNode, SequenceNode, MappingNode]:
-        include_path = os.path.join(
-            self._base_dir, 
-            self.construct_scalar(include_node)
+    train: DataLoaderStageCfg = Field(
+        default_factory=lambda: DataLoaderStageCfg(
+            batch_size=16, num_workers=4, shuffle=True, pin_memory=True, persistent_workers=True
         )
-        with open(include_path, 'r') as f:
-            include_loader = Loader(f)
-            include_node = include_loader.get_single_node()
-        return include_node
-    
-    def _process_loop_node(self, loop_node: MappingNode) -> SequenceNode:
-        loop_config = self.construct_mapping(loop_node, deep=True)
-        self._validate_loop_config(loop_config)
-        
-        vars_dict = loop_config['vars']
-        template = loop_config['template']
-        var_names = list(vars_dict.keys())
-        var_lists = list(vars_dict.values())
-        total_items = len(var_lists[0])
-        
-        loop_items = []
-        for idx in range(total_items):
-            var_mapping = {var_names[i]: var_lists[i][idx] for i in range(len(var_names))}
-            item_data = self._replace_placeholders(template, var_mapping)
-            item_data = MappingNode(tag='tag:yaml.org,2002:map', value=[
-                (ScalarNode(tag='tag:yaml.org,2002:str', value=k), 
-                    ScalarNode(tag='tag:yaml.org,2002:str', value=v))
-                for k, v in item_data.items()
-            ])
-            loop_items.append(item_data)
-        
-        return SequenceNode(tag='tag:yaml.org,2002:seq', value=loop_items)
-    
-    def _replace_placeholders(self, node, var_mapping):
-        if isinstance(node, dict):
-            return {
-                k: self._replace_placeholders(v, var_mapping)
-                for k, v in node.items()
-            }
-        elif isinstance(node, list):
-            return [
-                self._replace_placeholders(item, var_mapping)
-                for item in node
-            ]
-        elif isinstance(node, str):
-            result = re.sub(r'\$\{\s*(\w+)\s*\}', lambda m: str(var_mapping.get(m.group(1), m.group(0))), node)
-            # Try to convert back to original data type
-            if result != node:
-                try:
-                    return int(result)
-                except ValueError:
-                    pass
-                try:
-                    return float(result)
-                except ValueError:
-                    pass
-                if result.lower() in ('true', 'false'):
-                    return result.lower() == 'true'
-                if result.lower() in ('null', 'none', '~'):
-                    return None
-            return result
-        elif isinstance(node, ScalarNode):
-            scalar_value = self.construct_scalar(node)
-            return self._replace_placeholders(scalar_value, var_mapping)
-        else:
-            return node
-        
-    def _validate_loop_config(self, loop_config):
-        if 'vars' not in loop_config or 'template' not in loop_config:
-            raise ValueError("!loop tag must contain 'vars' and 'template' keys.")
+    )
+    val: DataLoaderStageCfg = Field(
+        default_factory=lambda: DataLoaderStageCfg(
+            batch_size=1, num_workers=4, shuffle=False, pin_memory=True, persistent_workers=False
+        )
+    )
+    test: DataLoaderStageCfg = Field(
+        default_factory=lambda: DataLoaderStageCfg(
+            batch_size=1, num_workers=4, shuffle=False, pin_memory=False, persistent_workers=False
+        )
+    )
 
-        vars_dict = loop_config['vars']
-        if not isinstance(vars_dict, dict):
-            raise ValueError("'vars' must be a dictionary.")
-        for var_name, var_list in vars_dict.items():
-            if not isinstance(var_name, str) or not isinstance(var_list, list):
-                raise ValueError(f"!loop") # TODO
-            
-        var_lists = list(vars_dict.values())
-        if not var_lists:
-            raise ValueError("!loop 'vars' cannot be empty.")
-        list_lengths = [len(lst) for lst in var_lists]
-        if len(set(list_lengths)) != 1:
-            raise ValueError("All lists in !loop must have the same length.")
-        if list_lengths[0] == 0:
-            raise ValueError("Lists in !loop cannot be empty.")
-    
+
+# ---------------------------------------------------------------------------
+# Loss, Optimizer, Trainer, Checkpointing, Test / Benchmark, Pretrained
+# ---------------------------------------------------------------------------
+
+class LossBaseCfg(BaseModel):
+    """Base config for any modular Loss class (allows extra fields for custom losses)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    weight: float = Field(default=1.0, ge=0.0, description="Scalar multiplier for this loss term.")
+    apply_after_step: int = Field(
+        default=0,
+        ge=0,
+        description="Global training step after which this loss term becomes active.",
+    )
+
+
+class LossBppCfg(LossBaseCfg):
+    model_config = ConfigDict(extra="forbid")
+
+    weight: float = Field(default=1.0, ge=0.0)
+
+
+class LossMseCfg(LossBaseCfg):
+    model_config = ConfigDict(extra="forbid")
+
+    weight: float = Field(default=0.0018, ge=0.0)
+    scale_255: bool = Field(
+        default=True,
+        description="Multiply MSE by 255^2 to match the standard CompressAI lambda convention.",
+    )
+
+
+class LossMsSsimCfg(LossBaseCfg):
+    model_config = ConfigDict(extra="forbid")
+
+    weight: float = Field(default=8.73, ge=0.0)
+
+
+class LossL1Cfg(LossBaseCfg):
+    model_config = ConfigDict(extra="forbid")
+
+    weight: float = Field(default=1.0, ge=0.0)
+
+
+class LossLpipsCfg(LossBaseCfg):
+    model_config = ConfigDict(extra="forbid")
+
+    weight: float = Field(default=0.05, ge=0.0)
+    net: Literal["alex", "vgg", "squeeze"] = Field(
+        default="alex",
+        description="Backbone network for LPIPS ('alex', 'vgg', or 'squeeze').",
+    )
+
+
+LOSS_CFG_MAP: Dict[str, type[LossBaseCfg]] = {
+    "bpp": LossBppCfg,
+    "mse": LossMseCfg,
+    "ms_ssim": LossMsSsimCfg,
+    "l1": LossL1Cfg,
+    "lpips": LossLpipsCfg,
+}
+
+
+def default_loss_cfg() -> Dict[str, LossBaseCfg]:
+    return {"bpp": LossBppCfg(), "mse": LossMseCfg()}
+
+
+def validate_loss_dict(v: Any) -> Dict[str, LossBaseCfg]:
+    if v is None:
+        return default_loss_cfg()
+    if not isinstance(v, dict):
+        raise ValueError(f"`loss` must be a mapping of loss_name -> config dict, got {type(v).__name__}.")
+    validated: Dict[str, LossBaseCfg] = {}
+    for name, item in v.items():
+        if item is None:
+            continue
+        cfg_cls = LOSS_CFG_MAP.get(name, LossBaseCfg)
+        if isinstance(item, cfg_cls):
+            validated[name] = item
+        elif isinstance(item, LossBaseCfg):
+            validated[name] = cfg_cls.model_validate(item.model_dump())
+        elif isinstance(item, dict):
+            validated[name] = cfg_cls.model_validate(item)
+        else:
+            raise ValueError(f"Invalid config for loss '{name}': expected dict, got {type(item).__name__}.")
+    return validated
+
+
+def format_loss_level(loss_cfgs: Dict[str, LossBaseCfg]) -> str:
+    """Format distortion loss weights as a concise tag for CSV ``level`` and artifact paths."""
+    parts = [f"{name}={cfg.weight}" for name, cfg in loss_cfgs.items() if name != "bpp" and cfg.weight > 0]
+    if parts:
+        return "_".join(parts)
+    if loss_cfgs:
+        return "_".join(f"{name}={cfg.weight}" for name, cfg in loss_cfgs.items())
+    return "default"
+
+
+class OptimizerCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(default="Adam", description="Optimizer class name in `torch.optim`.")
+    lr: float = Field(default=1e-4, gt=0.0, description="Primary model learning rate.")
+    params: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Extra keyword arguments passed to the optimizer.",
+    )
+
+
+class TrainerCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    devices: List[int] = Field(default_factory=lambda: [0], description="GPU device indices.")
+    cpu: bool = Field(default=False, description="Force CPU during inference/testing.")
+    max_epochs: Optional[int] = Field(default=None, ge=1, description="Maximum training epochs.")
+    max_steps: Optional[int] = Field(default=None, ge=1, description="Maximum training steps.")
+    val_check_interval: int = Field(default=1, ge=1, description="Validation interval in epochs.")
+    precision: str = Field(default="32", description="Lightning training precision.")
+    accumulate_grad_batches: int = Field(default=1, ge=1, description="Gradient accumulation steps.")
+    gradient_clip_val: float = Field(default=1.0, ge=0.0, description="Gradient norm clipping value.")
+    deterministic: Union[bool, Literal["warn"]] = Field(
+        default="warn",
+        description="Deterministic mode for Lightning Trainer (important for entropy decoding).",
+    )
+    strategy: str = Field(
+        default="ddp_find_unused_parameters_true",
+        description="Distributed training strategy when using multiple devices.",
+    )
+
+
+class CheckpointingCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    every_n_epochs: int = Field(default=1, ge=1)
+    save_last: bool = Field(default=True)
+    resume: Optional[str] = Field(
+        default="last",
+        description="Checkpoint path to resume from ('last', explicit path, or null).",
+    )
+    pretrained_model: Optional[str] = Field(default=None)
+
+
+class BenchmarkItemCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="Registered benchmark item name (e.g. 'BD_RATE', 'BD_CURVE').")
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
+class TestCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["compress", "forward"] = Field(
+        default="compress",
+        description="Evaluation mode: 'compress' (real entropy coding) or 'forward' (theoretical likelihoods).",
+    )
+    save_recon: bool = Field(default=False, description="Save reconstructed images/videos.")
+    save_bitstream: bool = Field(
+        default=False,
+        description="Write and read back bitstreams during testing.",
+    )
+    metrics: List[str] = Field(
+        default_factory=lambda: ["bpp", "psnr", "ms_ssim"],
+        description="Metrics to compute during evaluation.",
+    )
+    benchmark: List[BenchmarkItemCfg] = Field(
+        default_factory=list,
+        description="Post-evaluation cross-model benchmark items.",
+    )
+
+
+class PretrainedCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description="Whether to load official pretrained weights instead of local checkpoints.",
+    )
+    source: Literal["compressai"] = Field(
+        default="compressai",
+        description="Pretrained weight source (currently supports official 'compressai' model zoo).",
+    )
+    metric: Literal["mse", "ms-ssim", "ms_ssim"] = Field(
+        default="mse",
+        description="Target optimization metric of the official CompressAI pretrained weights.",
+    )
+    quality: int = Field(
+        default=1,
+        ge=1,
+        description="Quality level to load from the official CompressAI zoo (e.g. 1..8 or 1..6).",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Model & Root Config
+# ---------------------------------------------------------------------------
+
+class ModelCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, description="Display/output name for this model.")
+    key: str = Field(description="Registered model or traditional codec key.")
+    params: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Constructor keyword arguments for a single model/codec run.",
+    )
+    ckpt_path: Optional[str] = Field(
+        default=None,
+        description="Optional explicit checkpoint path for this model run (supports `sweep`).",
+    )
+    sweep: Optional[Dict[str, List[Any]]] = Field(
+        default=None,
+        description=(
+            "Optional zipped parameter sweep that expands this entry into sequential model runs. "
+            "Supports dot-paths like 'params.N', 'loss.lmbda', 'pretrained.quality', or top-level 'ckpt_path' "
+            "(other bare keys default to 'params.<key>'). All lists in a sweep must have equal length."
+        ),
+    )
+    pretrained: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Optional official pretrained weights configuration (e.g. CompressAI zoo).",
+    )
+    # Optional per-model overrides (merged over root defaults via `resolve_models`)
+    loss: Optional[Dict[str, Any]] = Field(default=None)
+    optimizer: Optional[Dict[str, Any]] = Field(default=None)
+    trainer: Optional[Dict[str, Any]] = Field(default=None)
+    test: Optional[Dict[str, Any]] = Field(default=None)
+
+
+class ModelRuntimeCfg(BaseModel):
+    """Fully resolved configuration for a single sequential model run."""
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    run_id: str = Field(
+        default="0",
+        description="Identifier for this sequential run within `output_dir/exp_name/name`.",
+    )
+    key: str
+    cache_dir: str = Field(default="cache/pretrained_models")
+    ckpt_path: Optional[str] = Field(default=None)
+    params: Dict[str, Any] = Field(default_factory=dict)
+    pretrained: PretrainedCfg = Field(default_factory=PretrainedCfg)
+    loss: Dict[str, LossBaseCfg] = Field(default_factory=default_loss_cfg)
+    optimizer: OptimizerCfg = Field(default_factory=OptimizerCfg)
+    trainer: TrainerCfg = Field(default_factory=TrainerCfg)
+    test: TestCfg = Field(default_factory=TestCfg)
+
+    @field_validator("loss", mode="before")
+    @classmethod
+    def _validate_loss(cls, v: Any) -> Dict[str, LossBaseCfg]:
+        return validate_loss_dict(v)
+
+
+def _deep_merge(base: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not override:
+        return deepcopy(base)
+    merged = deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+            merged[k] = _deep_merge(merged[k], v)
+        else:
+            merged[k] = deepcopy(v)
+    return merged
+
+
+def _set_nested(target: Dict[str, Any], path: str, value: Any) -> None:
+    parts = path.split(".")
+    cur = target
+    for part in parts[:-1]:
+        if part not in cur or not isinstance(cur[part], dict):
+            cur[part] = {}
+        cur = cur[part]
+    cur[parts[-1]] = value
+
+
+class RootCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["train", "test", "train_and_test"] = Field(
+        default="train_and_test",
+        description="Execution mode: 'train', 'test', or 'train_and_test'.",
+    )
+    exp_name: Optional[str] = Field(
+        default=None,
+        description="Experiment subdirectory name under `output_dir`.",
+    )
+    output_dir: str = Field(default="output", description="Root output directory.")
+    cache_dir: str = Field(
+        default="cache/pretrained_models",
+        description="Default root directory for pretrained model checkpoints.",
+    )
+    seed: Optional[int] = Field(default=42, description="Global random seed.")
+
+    dataset: DatasetsCfg = Field(default_factory=DatasetsCfg)
+    data_loader: DataLoaderCfg = Field(default_factory=DataLoaderCfg)
+    models: Union[Dict[str, ModelCfg], List[ModelCfg]] = Field(
+        default_factory=dict,
+        description="Model(s) to train/evaluate sequentially. Dict keys act as default model names.",
+    )
+
+    loss: Dict[str, LossBaseCfg] = Field(default_factory=default_loss_cfg)
+    optimizer: OptimizerCfg = Field(default_factory=OptimizerCfg)
+    trainer: TrainerCfg = Field(default_factory=TrainerCfg)
+    checkpointing: CheckpointingCfg = Field(default_factory=CheckpointingCfg)
+    test: TestCfg = Field(default_factory=TestCfg)
+
+    @field_validator("loss", mode="before")
+    @classmethod
+    def _validate_loss(cls, v: Any) -> Dict[str, LossBaseCfg]:
+        return validate_loss_dict(v)
+
+    def resolve_models(self) -> List[ModelRuntimeCfg]:
+        """Expand zipped `sweep` entries into sequential runs and merge global defaults."""
+        raw_items: List[tuple[Optional[str], ModelCfg]] = []
+        if isinstance(self.models, dict):
+            for dict_key, model_cfg in self.models.items():
+                raw_items.append((dict_key, model_cfg))
+        else:
+            for model_cfg in self.models:
+                raw_items.append((None, model_cfg))
+
+        resolved: List[ModelRuntimeCfg] = []
+        base_loss = {k: v.model_dump() for k, v in self.loss.items()}
+        base_opt = self.optimizer.model_dump()
+        base_trainer = self.trainer.model_dump()
+        base_test = self.test.model_dump()
+
+        top_level_sweep_keys = {"ckpt_path"}
+
+        for dict_key, model_cfg in raw_items:
+            base_name = model_cfg.name or dict_key or model_cfg.key
+            base_pretrained = model_cfg.pretrained or {}
+            base_entry: Dict[str, Any] = {
+                "ckpt_path": model_cfg.ckpt_path,
+                "params": deepcopy(model_cfg.params),
+                "pretrained": deepcopy(base_pretrained),
+                "loss": _deep_merge(base_loss, model_cfg.loss),
+                "optimizer": _deep_merge(base_opt, model_cfg.optimizer),
+                "trainer": _deep_merge(base_trainer, model_cfg.trainer),
+                "test": _deep_merge(base_test, model_cfg.test),
+            }
+
+            sweep = dict(model_cfg.sweep or {})
+            # When official pretrained weights are enabled and `pretrained.quality` is swept,
+            # ignore any training-only `params.*`/`loss.*` sweep keys inherited from base model YAML.
+            if base_pretrained.get("enabled", False):
+                if "pretrained.quality" in sweep:
+                    sweep = {"pretrained.quality": sweep["pretrained.quality"]}
+                else:
+                    sweep = {}
+
+            if sweep:
+                lengths = {len(v) for v in sweep.values()}
+                if len(lengths) != 1:
+                    raise ValueError(
+                        f"All lists in `models.{base_name}.sweep` must have the same length, "
+                        f"got: { {k: len(v) for k, v in sweep.items()} }"
+                    )
+                num_runs = next(iter(lengths))
+                if num_runs == 0:
+                    raise ValueError(f"`models.{base_name}.sweep` lists cannot be empty.")
+
+                for idx in range(num_runs):
+                    entry = deepcopy(base_entry)
+                    for raw_key, values in sweep.items():
+                        if "." in raw_key or raw_key in top_level_sweep_keys:
+                            path = raw_key
+                        else:
+                            path = f"params.{raw_key}"
+                        _set_nested(entry, path, values[idx])
+
+                    pretrained_cfg = PretrainedCfg(**entry["pretrained"])
+                    run_id = f"q{pretrained_cfg.quality}" if pretrained_cfg.enabled else str(idx)
+                    resolved.append(
+                        ModelRuntimeCfg(
+                            name=base_name,
+                            run_id=run_id,
+                            key=model_cfg.key,
+                            cache_dir=self.cache_dir,
+                            ckpt_path=entry["ckpt_path"],
+                            params=entry["params"],
+                            pretrained=pretrained_cfg,
+                            loss=entry["loss"],
+                            optimizer=OptimizerCfg(**entry["optimizer"]),
+                            trainer=TrainerCfg(**entry["trainer"]),
+                            test=TestCfg(**entry["test"]),
+                        )
+                    )
+            else:
+                pretrained_cfg = PretrainedCfg(**base_entry["pretrained"])
+                run_id = f"q{pretrained_cfg.quality}" if pretrained_cfg.enabled else "0"
+                resolved.append(
+                    ModelRuntimeCfg(
+                        name=base_name,
+                        run_id=run_id,
+                        key=model_cfg.key,
+                        cache_dir=self.cache_dir,
+                        ckpt_path=base_entry["ckpt_path"],
+                        params=base_entry["params"],
+                        pretrained=pretrained_cfg,
+                        loss=base_entry["loss"],
+                        optimizer=OptimizerCfg(**base_entry["optimizer"]),
+                        trainer=TrainerCfg(**base_entry["trainer"]),
+                        test=TestCfg(**base_entry["test"]),
+                    )
+                )
+
+        return resolved
+
+
+def load_typed_root_config(cfg: DictConfig) -> RootCfg:
+    """Convert a Hydra/OmegaConf DictConfig into a validated Pydantic RootCfg."""
+    raw = OmegaConf.to_container(cfg, resolve=True)
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected root config to be a mapping, got {type(raw).__name__}.")
+    raw.pop("hydra", None)
+    return RootCfg(**raw)

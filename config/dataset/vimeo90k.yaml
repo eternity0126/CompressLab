@@ -1,0 +1,9 @@
+key: Vimeo90kDataset
+params:
+  root: dataset/Vimeo90k_septuplet
+  transform:
+    RandomCrop:
+      size: [256, 256]
+    RandomHorizontalFlip: null
+  split: train
+  tuplet: 7

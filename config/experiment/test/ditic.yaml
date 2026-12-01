@@ -1,0 +1,23 @@
+# @package _global_
+# Official DiT-IC (CVPR 2026) evaluation config.
+# Download official checkpoints from https://github.com/Eric-qi/DiT-IC
+defaults:
+  - /model/generative/ditic@models.ditic
+  - _self_
+
+mode: test
+exp_name: test_ditic
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+trainer:
+  devices: [0]
+
+test:
+  mode: compress
+  save_recon: false
+  metrics: [bpp, psnr, ms_ssim, lpips, dists]

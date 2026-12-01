@@ -1,0 +1,6 @@
+key: ImageFolderDataset
+params:
+  root: dataset/CLIC2020_professional_val
+  transform:
+    CenterCrop:
+      size: [768, 768]

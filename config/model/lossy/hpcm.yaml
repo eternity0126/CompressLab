@@ -1,0 +1,10 @@
+name: hpcm
+key: HPCM
+params:
+  M: 320
+  N: 256
+loss:
+  mse:
+    weight: 0.0018
+sweep:
+  loss.mse.weight: [0.0018, 0.0035, 0.0067, 0.0130, 0.0250, 0.0483]

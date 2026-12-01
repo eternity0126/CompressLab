@@ -1,0 +1,23 @@
+# @package _global_
+# Official AEIC-ME (CVPR 2026) evaluation config.
+# Download official checkpoints from https://github.com/LuizScarlet/AEIC
+defaults:
+  - /model/generative/aeic_me@models.aeic_me
+  - _self_
+
+mode: test
+exp_name: test_aeic_me
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+trainer:
+  devices: [0]
+
+test:
+  mode: compress
+  save_recon: false
+  metrics: [bpp, psnr, ms_ssim, lpips, dists]

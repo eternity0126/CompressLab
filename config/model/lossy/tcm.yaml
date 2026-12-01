@@ -1,0 +1,12 @@
+name: tcm
+key: TCM
+params:
+  N: 128
+  M: 320
+  num_slices: 5
+  max_support_slices: 5
+loss:
+  mse:
+    weight: 0.0018
+sweep:
+  loss.mse.weight: [0.0018, 0.0035, 0.0067, 0.0130, 0.0250, 0.0483]

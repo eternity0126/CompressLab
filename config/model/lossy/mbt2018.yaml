@@ -1,0 +1,17 @@
+name: mbt2018
+key: JointAutoregressiveHierarchicalPriors
+params:
+  N: 192
+  M: 192
+loss:
+  mse:
+    weight: 0.0018
+sweep:
+  params.N: [192, 192, 192, 192, 192, 192, 192, 192]
+  params.M: [192, 192, 192, 192, 320, 320, 320, 320]
+  loss.mse.weight: [0.0018, 0.0035, 0.0067, 0.0130, 0.0250, 0.0483, 0.0932, 0.1800]
+pretrained:
+  enabled: false
+  source: compressai
+  metric: mse
+  quality: 1

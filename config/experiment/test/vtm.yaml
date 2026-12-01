@@ -1,0 +1,16 @@
+# @package _global_
+defaults:
+  - /model/traditional/vtm@models.vtm
+  - _self_
+
+mode: test
+exp_name: test_vtm
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+test:
+  save_recon: true

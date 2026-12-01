@@ -1,0 +1,30 @@
+# @package _global_
+defaults:
+  - /model/lossy/cheng2020_anchor@models.cheng2020_anchor
+  - _self_
+
+mode: test
+exp_name: test_cheng2020_anchor
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+models:
+  cheng2020_anchor:
+    pretrained:
+      enabled: true
+      source: compressai
+      metric: mse
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6]
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]

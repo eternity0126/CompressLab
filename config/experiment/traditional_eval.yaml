@@ -1,0 +1,54 @@
+# @package _global_
+defaults:
+  - _self_
+
+mode: test
+exp_name: traditional_eval
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+test:
+  save_recon: true
+  benchmark:
+    - key: BD_RATE
+      params:
+        mode: 1
+        baseline: JPEG
+    - key: BD_CURVE
+
+models:
+  JPEG:
+    key: JPEG
+    params:
+      quality: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+
+  WebP:
+    key: WebP
+    params:
+      quality: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+
+  JPEG2000:
+    key: JPEG2000
+    params:
+      quality: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+
+  BPG:
+    key: BPG
+    params:
+      quality: [12, 17, 22, 27, 32, 37, 42, 47]
+
+  HM:
+    key: HM
+    params:
+      quality: [12, 17, 22, 27, 32, 37, 42, 47]
+      config: encoder_intra_main_rext.cfg
+
+  VTM:
+    key: VTM
+    params:
+      quality: [12, 17, 22, 27, 32, 37, 42, 47]
+      config: encoder_intra_vtm.cfg

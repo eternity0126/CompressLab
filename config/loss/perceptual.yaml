@@ -1,0 +1,9 @@
+bpp:
+  weight: 1.0
+mse:
+  weight: 0.0018
+  scale_255: true
+lpips:
+  weight: 0.05
+  net: alex
+  apply_after_step: 50000

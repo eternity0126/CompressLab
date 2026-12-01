@@ -1,0 +1,9 @@
+name: cheng2020_checkerboard
+key: Cheng2020AnchorCheckerboard
+params:
+  N: 192
+loss:
+  mse:
+    weight: 0.0018
+sweep:
+  loss.mse.weight: [0.0018, 0.0035, 0.0067, 0.0130, 0.0250, 0.0483]

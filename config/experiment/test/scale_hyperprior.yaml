@@ -1,0 +1,30 @@
+# @package _global_
+defaults:
+  - /model/lossy/scale_hyperprior@models.scale_hyperprior
+  - _self_
+
+mode: test
+exp_name: test_scale_hyperprior
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+models:
+  scale_hyperprior:
+    pretrained:
+      enabled: true
+      source: compressai
+      metric: mse
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6, 7, 8]
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]

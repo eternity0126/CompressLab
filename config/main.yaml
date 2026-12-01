@@ -1,0 +1,75 @@
+defaults:
+  - loss: mse
+  - _self_
+
+# Execution mode: "train" | "test" | "train_and_test"
+mode: train_and_test
+exp_name: default
+output_dir: output
+cache_dir: cache/pretrained_models
+seed: 42
+
+dataset:
+  train: null
+  val: null
+  test: []
+
+data_loader:
+  train:
+    batch_size: 16
+    num_workers: 4
+    shuffle: true
+    pin_memory: true
+    persistent_workers: true
+  val:
+    batch_size: 1
+    num_workers: 4
+    shuffle: false
+    pin_memory: true
+    persistent_workers: false
+  test:
+    batch_size: 1
+    num_workers: 4
+    shuffle: false
+    pin_memory: false
+    persistent_workers: false
+
+models: {}
+
+optimizer:
+  key: Adam
+  lr: 1e-4
+  params: {}
+
+trainer:
+  devices: [0]
+  cpu: false
+  max_epochs: null
+  max_steps: null
+  val_check_interval: 1
+  precision: "32"
+  accumulate_grad_batches: 1
+  gradient_clip_val: 1.0
+  deterministic: warn
+  strategy: ddp_find_unused_parameters_true
+
+checkpointing:
+  every_n_epochs: 1
+  save_last: true
+  resume: last
+  pretrained_model: null
+
+test:
+  mode: compress
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]
+  benchmark: []
+
+# Keep Hydra from changing CWD or creating extra outputs/ timestamp directories
+hydra:
+  job:
+    chdir: false
+  output_subdir: null
+  run:
+    dir: .

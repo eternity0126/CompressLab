@@ -1,0 +1,43 @@
+# @package _global_
+defaults:
+  - /dataset/vimeo90k@dataset.train
+  - /model/lossy/factorized_prior@models.balle2016
+  - /model/lossy/scale_hyperprior@models.balle2018
+  - /model/lossy/mean_scale_hyperprior@models.minnen2018_meanscale
+  - /model/lossy/mbt2018@models.minnen2018_autoregressive
+  - /model/lossy/charm@models.minnen2020
+  - /model/lossy/cheng2020_anchor@models.cheng2020anchor
+  - /model/lossy/cheng2020_attention@models.cheng2020attention
+  - /model/lossy/cheng2020_checkerboard@models.cheng2020checkerboard
+  - /model/lossy/elic2022_official@models.elic2022
+  - _self_
+
+mode: train_and_test
+exp_name: image_bench
+
+dataset:
+  val:
+    key: ImageFolderDataset
+    params:
+      root: dataset/Kodak
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+data_loader:
+  train:
+    batch_size: 16
+
+trainer:
+  devices: [0, 1, 2, 3]
+  max_steps: 5_000_000
+  val_check_interval: 1
+
+test:
+  benchmark:
+    - key: BD_RATE
+      params:
+        mode: 1
+        baseline: JPEG
+    - key: BD_CURVE

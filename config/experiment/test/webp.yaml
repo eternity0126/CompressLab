@@ -1,0 +1,16 @@
+# @package _global_
+defaults:
+  - /model/traditional/webp@models.webp
+  - _self_
+
+mode: test
+exp_name: test_webp
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+test:
+  save_recon: true

@@ -1,0 +1,15 @@
+name: cheng2020_attention
+key: Cheng2020Attention
+params:
+  N: 128
+loss:
+  mse:
+    weight: 0.0018
+sweep:
+  params.N: [128, 128, 128, 192, 192, 192]
+  loss.mse.weight: [0.0018, 0.0035, 0.0067, 0.0130, 0.0250, 0.0483]
+pretrained:
+  enabled: false
+  source: compressai
+  metric: mse
+  quality: 1

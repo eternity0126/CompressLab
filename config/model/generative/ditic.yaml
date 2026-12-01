@@ -1,0 +1,14 @@
+name: ditic
+key: DiTIC
+ckpt_path: ${cache_dir}/DiT-IC/dit_ic.pkl
+params:
+  dit_path: Efficient-Large-Model/Sana_600M_512px_diffusers
+  elic_path: ${cache_dir}/DiT-IC/elic_official.pth
+  use_merge: false
+  use_ema: false
+  dit_mode: scale
+  codec_mode: self_dist
+  lora_rank_vae: 16
+  lora_alpha_vae: 16
+  lora_rank_dit: 32
+  lora_alpha_dit: 32

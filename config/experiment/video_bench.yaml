@@ -1,0 +1,42 @@
+# @package _global_
+defaults:
+  - /dataset/vimeo90k_video@dataset.train
+  - /model/video/dcvc_rt@models.dcvc_rt
+  - /model/video/dcvc_uf@models.dcvc_uf
+  - _self_
+
+mode: test
+exp_name: video_bench
+
+dataset:
+  val:
+    key: Vimeo90kVideoDataset
+    params:
+      root: dataset/Vimeo90k_septuplet
+      split: valid
+      tuplet: 7
+      num_frames: 5
+      crop_size: 256
+      rnd_flip: false
+  test:
+    - key: UVGDataset
+      params:
+        root: dataset/UVG
+        num_frames: 96
+
+data_loader:
+  train:
+    batch_size: 8
+
+trainer:
+  devices: [0]
+  max_steps: 200_000
+  val_check_interval: 1
+
+test:
+  save_recon: false
+  metrics: [bpp, psnr, ms_ssim]
+  benchmark:
+    - key: BD_CURVE
+      params:
+        metrics: [psnr, ms_ssim]

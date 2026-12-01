@@ -1,6 +1,7 @@
 /data
 __pycache__
-test*.py
+.pytest_cache/
+/test*.py
 output*
 .vscode
 *.so
@@ -8,20 +9,15 @@ build
 *.egg-info
 *.json
 csrc/
-test/
-dcvc/
+/test/
+/dcvc/
 lalic/
 config_test/
-# cache
-PerCo
-# StableCodec
-HiFiC
-MS_ILLM
 models--*
 .locks
 target
 Cargo.lock
-dataset
+/dataset/
 *.png
 *.ckpt
 *.zip
@@ -31,6 +27,7 @@ dataset
 *.pyi
 CIFAR10
 *.yaml
+!config/**/*.yaml
 playground
 *.jpg
 cache/

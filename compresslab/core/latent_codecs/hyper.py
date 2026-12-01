@@ -68,7 +68,7 @@ class HyperLatentCodec(LatentCodec):
         entropy_bottleneck: EntropyBottleneck,
         h_a: nn.Module,
         h_s: nn.Module,
-        quantizer: str = "noise",
+        quantizer: str = "ste",
         **kwargs,
     ):
         super().__init__()

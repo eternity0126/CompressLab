@@ -1,0 +1,14 @@
+name: DCVC-RT
+key: DCVCRT
+ckpt_path: ${cache_dir}/DCVC/cvpr2025_video.pth.tar
+params:
+  intra_period: 32
+  qp_i: 32
+  qp_p: 32
+  i_frame_ckpt_path: ${cache_dir}/DCVC/cvpr2025_image.pth.tar
+  color_space: ycbcr
+  force_zero_thres: 0.12
+  freeze_i_frame: true
+sweep:
+  params.qp_i: [0, 21, 42, 63]
+  params.qp_p: [0, 21, 42, 63]

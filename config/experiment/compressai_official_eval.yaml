@@ -1,0 +1,56 @@
+# @package _global_
+defaults:
+  - /model/lossy/factorized_prior@models.factorized_prior
+  - /model/lossy/scale_hyperprior@models.scale_hyperprior
+  - /model/lossy/mean_scale_hyperprior@models.mean_scale_hyperprior
+  - /model/lossy/mbt2018@models.mbt2018
+  - /model/lossy/cheng2020_anchor@models.cheng2020_anchor
+  - /model/lossy/cheng2020_attention@models.cheng2020_attention
+  - _self_
+
+mode: test
+exp_name: compressai_official_eval
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+models:
+  factorized_prior:
+    pretrained: {enabled: true, source: compressai, metric: mse}
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6, 7, 8]
+  scale_hyperprior:
+    pretrained: {enabled: true, source: compressai, metric: mse}
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6, 7, 8]
+  mean_scale_hyperprior:
+    pretrained: {enabled: true, source: compressai, metric: mse}
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6, 7, 8]
+  mbt2018:
+    pretrained: {enabled: true, source: compressai, metric: mse}
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6, 7, 8]
+  cheng2020_anchor:
+    pretrained: {enabled: true, source: compressai, metric: mse}
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6]
+  cheng2020_attention:
+    pretrained: {enabled: true, source: compressai, metric: mse}
+    sweep:
+      pretrained.quality: [1, 2, 3, 4, 5, 6]
+
+trainer:
+  devices: [0]
+
+test:
+  save_recon: false
+  save_bitstream: false
+  metrics: [bpp, psnr, ms_ssim]
+  benchmark:
+    - key: BD_CURVE
+      params:
+        metrics: [psnr, ms_ssim]

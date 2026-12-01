@@ -1,0 +1,14 @@
+name: aeic_se
+key: AEIC_SE
+ckpt_path: ${cache_dir}/AEIC/aeic_se.pkl
+params:
+  codec_type: AEIC-SE
+  sd_path: stabilityai/sd-turbo
+  vae_decoder_path: ${cache_dir}/AEIC/halfDecoder.ckpt
+  lora_rank_unet: 32
+  merge_lora: true
+  use_tiled_unet: true
+  use_tiled_vae: true
+  latent_tiled_size: 192
+  latent_tiled_overlap: 64
+  vae_decoder_tiled_size: 160

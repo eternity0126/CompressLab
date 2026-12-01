@@ -1,9 +1,13 @@
-!loop
-  vars:
-    level: [1, 2, 3, 4, 5]
-  template:
-    Key: DiffEIC
-    Params:
-      level: ${level}
-    ExtParams:
-      SaveRecon: true
+name: DiffEIC
+key: DiffEIC
+params:
+  level: 1
+  sync_path: ${cache_dir}/sd_2.1/v2-1_512-ema-pruned.ckpt
+sweep:
+  params.level: [1, 2, 3, 4, 5]
+  ckpt_path:
+    - ${cache_dir}/DiffEIC/1_2_16/lc.ckpt
+    - ${cache_dir}/DiffEIC/1_2_8/lc.ckpt
+    - ${cache_dir}/DiffEIC/1_2_4/lc.ckpt
+    - ${cache_dir}/DiffEIC/1_2_2/lc.ckpt
+    - ${cache_dir}/DiffEIC/1_2_1/lc.ckpt

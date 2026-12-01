@@ -1,0 +1,16 @@
+# @package _global_
+defaults:
+  - /model/traditional/jpeg2000@models.jpeg2000
+  - _self_
+
+mode: test
+exp_name: test_jpeg2000
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+test:
+  save_recon: true

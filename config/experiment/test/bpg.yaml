@@ -1,0 +1,16 @@
+# @package _global_
+defaults:
+  - /model/traditional/bpg@models.bpg
+  - _self_
+
+mode: test
+exp_name: test_bpg
+
+dataset:
+  test:
+    - key: ImageFolderDataset
+      params:
+        root: dataset/Kodak
+
+test:
+  save_recon: true
